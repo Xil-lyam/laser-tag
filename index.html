@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Néon Strike</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:bold 16px sans-serif;user-select:none}
+video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#hud{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:14px;right:14px;text-shadow:0 0 8px #0ff}
+#barre{height:12px;border:1px solid #0ff;border-radius:8px;overflow:hidden;box-shadow:0 0 10px #0ff;margin:6px 0}
+#vie{height:100%;width:100%;transition:.3s}
+#msg{text-align:center;font-size:24px;margin-top:8px}
+#bas{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 18px);text-align:center}
+button,select{font:inherit;margin:5px;padding:13px 20px;border-radius:30px;border:2px solid #0ff;background:#001a2acc;color:#fff;box-shadow:0 0 12px #0ff8}
+#tir{width:110px;height:110px;border-radius:50%;border-color:#f2a;background:radial-gradient(#f4c,#705);box-shadow:0 0 30px #f2a;font-size:22px}
+#tir:active{transform:scale(.9)}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(#27105a,#03030c 70%)}
+h1{font-size:46px;margin:0 0 20px;text-align:center;font-style:italic;text-shadow:0 0 10px #0ff,0 0 30px #f2a;animation:p 1.5s infinite alternate}
+@keyframes p{to{transform:scale(1.06)}}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+<div id="hud"><div id="info"></div><div id="barre"><div id="vie"></div></div><div id="msg"></div></div>
+<div id="bas">
+  <button id="rech">⟳ Recharger</button><button id="tir">TIR</button><button id="touche">💥 Touché</button>
+</div>
+<div id="menu">
+  <h1>NÉON<br>STRIKE</h1>
+  <select id="mode">
+    <option value="solo">Solo : chasse aux drones</option>
+    <option value="rouge">Duel : viser le ROUGE</option>
+    <option value="vert">Duel : viser le VERT</option>
+  </select>
+  <button id="go">▶ JOUER</button>
+  <p id="err"></p>
+</div>
+<script>
+const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d');
+const mini=document.createElement('canvas');mini.width=mini.height=20;
+const mx=mini.getContext('2d',{willReadFrequently:true});
+let W,H,vie=100,balles=10,score=0,combo=0,mode,audio,recharge=false;
+let parts=[],rayons=[],ondes=[],secousse=0,degat=0,drone={x:0,y:0,tx:0,ty:0};
+
+function taille(){W=c.width=innerWidth;H=c.height=innerHeight}
+onresize=taille;taille();
+
+function son(f,d,type='sawtooth'){
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(50,t+d);
+  g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g).connect(audio.destination);o.start();o.stop(t+d);
+}
+function maj(m=''){
+  $('info').textContent=`⚡ ${'▮'.repeat(balles)}${'▯'.repeat(10-balles)}   ⭐ ${score}`+(combo>1?`   🔥 x${combo}`:'');
+  $('vie').style.width=Math.max(vie,0)+'%';
+  $('vie').style.background=vie>40?'linear-gradient(90deg,#0ff,#0f8)':'linear-gradient(90deg,#f04,#fa0)';
+  $('msg').textContent=m;
+}
+function nouvelleCible(){drone.tx=W*(.15+Math.random()*.7);drone.ty=H*(.25+Math.random()*.4)}
+function explosion(px,py){
+  for(let i=0;i<60;i++){
+    const a=Math.random()*7,s=2+Math.random()*9;
+    parts.push({x:px,y:py,vx:Math.cos(a)*s,vy:Math.sin(a)*s,v:1,t:Math.random()*360});
+  }
+  ondes.push({x:px,y:py,r:10,v:1});secousse=14;
+}
+function couleurVisee(){
+  const v=$('v'),t=Math.min(v.videoWidth,v.videoHeight)*.08;
+  mx.drawImage(v,(v.videoWidth-t)/2,(v.videoHeight-t)/2,t,t,0,0,20,20);
+  const p=mx.getImageData(0,0,20,20).data;let n=0;
+  for(let i=0;i<p.length;i+=4){
+    const r=p[i],g=p[i+1],b=p[i+2];
+    if(mode==='rouge'?r>110&&r>g*1.7&&r>b*1.5:g>90&&g>r*1.4&&g>b*1.2)n++;
+  }
+  return n>80;
+}
+function rond(px,py,r,couleur,plein){
+  x.beginPath();x.arc(px,py,r,0,7);x.shadowColor=couleur;x.shadowBlur=20;
+  x.strokeStyle=x.fillStyle=couleur;x.lineWidth=3;plein?x.fill():x.stroke();
+}
+function image(t){
+  x.clearRect(0,0,W,H);x.save();
+  x.translate((Math.random()-.5)*secousse,(Math.random()-.5)*secousse);secousse*=.85;
+  x.globalCompositeOperation='lighter';
+  if(mode==='solo'&&vie>0){
+    drone.x+=(drone.tx-drone.x)*.04;drone.y+=(drone.ty-drone.y)*.04;
+    const {x:a}=drone,b=drone.y+Math.sin(t/200)*8;drone.vy=b;
+    rond(a,b,30,'#f2a');rond(a,b,12+Math.sin(t/100)*3,'#fff',true);
+    for(let i=0;i<3;i++){const n=t/300+i*2.1;rond(a+Math.cos(n)*46,b+Math.sin(n)*18,6,'#0ff',true)}
+  }
+  rayons=rayons.filter(r=>(r.v-=.1)>0);
+  for(const r of rayons){
+    for(const depart of [W*.1,W*.9]){
+      x.beginPath();x.moveTo(depart,H);x.lineTo(W/2,H/2);
+      x.shadowColor='#0ff';x.shadowBlur=30;x.globalAlpha=r.v;
+      x.strokeStyle='#0ff';x.lineWidth=14*r.v;x.stroke();
+      x.strokeStyle='#fff';x.lineWidth=4*r.v;x.stroke();
+    }
+    rond(W/2,H/2,40*r.v,'#fff',true);
+  }
+  parts=parts.filter(p=>(p.v-=.025)>0);
+  for(const p of parts){
+    p.x+=p.vx;p.y+=p.vy;p.vy+=.25;x.globalAlpha=p.v;
+    rond(p.x,p.y,5*p.v,`hsl(${p.t},100%,60%)`,true);
+  }
+  ondes=ondes.filter(o=>(o.v-=.04)>0);
+  for(const o of ondes){o.r+=12;x.globalAlpha=o.v;rond(o.x,o.y,o.r,'#ff0')}
+  x.globalAlpha=1;
+  x.translate(W/2,H/2);x.rotate(t/900);
+  for(let i=0;i<4;i++){x.rotate(Math.PI/2);x.beginPath();x.arc(0,0,34,.2,1.1);x.strokeStyle='#0ff';x.lineWidth=4;x.stroke()}
+  rond(0,0,3,'#f2a',true);
+  x.restore();
+  if(degat>0){x.fillStyle=`rgba(255,0,60,${degat})`;x.fillRect(0,0,W,H);degat-=.03}
+  requestAnimationFrame(image);
+}
+$('tir').onclick=()=>{
+  if(vie<=0||recharge)return;
+  if(!balles)return maj('RECHARGEZ !');
+  balles--;rayons.push({v:1});son(1200,.25);secousse=5;
+  const ok=mode==='solo'?Math.hypot(drone.x-W/2,drone.vy-H/2)<65:couleurVisee();
+  if(ok){
+    combo++;score+=combo;explosion(W/2,H/2);son(220,.6,'square');navigator.vibrate?.([60,30,90]);
+    if(mode==='solo'){drone.x=Math.random()*W;drone.y=-80;nouvelleCible()}
+  }else combo=0;
+  maj(ok?'💥 IMPACT !':'');
+};
+$('rech').onclick=()=>{
+  if(recharge||vie<=0)return;
+  recharge=true;maj('RECHARGEMENT…');son(200,.4,'triangle');
+  setTimeout(()=>{balles=10;recharge=false;maj()},1500);
+};
+$('touche').onclick=()=>{
+  if(vie<=0){vie=100;balles=10;score=0;return maj()}
+  vie-=20;combo=0;degat=.6;secousse=25;son(130,.5);navigator.vibrate?.(300);
+  maj(vie<=0?'💀 ÉLIMINÉ (💥 pour rejouer)':'');
+};
+$('go').onclick=async()=>{
+  mode=$('mode').value;audio=new AudioContext();
+  try{
+    $('v').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    await $('v').play();
+  }catch(e){$('err').textContent='Caméra bloquée : utilisez https et autorisez-la.';return}
+  $('menu').style.display='none';
+  nouvelleCible();setInterval(nouvelleCible,2000);
+  maj();requestAnimationFrame(image);
+};
+</script>
+</body>
+</html>
