@@ -34,7 +34,7 @@ input{width:110px}
 <button id="feu" class="jeu">FEU</button>
 <button id="rech" class="jeu">Recharger</button>
 <button id="quitter" class="jeu">✖ Quitter</button>
-<button id="photo" class="jeu">📷 Photo allié</button>
+<button id="photo" class="jeu">📷 Photo joueur</button>
 <button id="lancer" class="jeu">▶ Lancer le combat</button>
 <div id="menu">
   <h1>COMMANDO</h1>
@@ -47,15 +47,15 @@ input{width:110px}
   <button id="creer">Créer une partie</button>
   <input id="code" inputmode="numeric" placeholder="Code">
   <button id="joindre">Rejoindre</button>
-  <p id="err">Avant le combat, photographiez vos alliés. Alliés et ennemis doivent être habillés différemment.</p>
+  <p id="err">Avant le combat, photographiez chaque joueur. Habillez-vous de couleurs différentes.</p>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/body-pix@2.2.1/dist/body-pix.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const COULEURS=[['ROUGE',0],['VERT',125],['BLEU',225],['JAUNE',55],['ROSE',315],['CYAN',185]];
+const COULEURS=[1,2,3,4,5,6].map(n=>['JOUEUR '+n]);
 const ID='commando-xil-';
 let hote=false,taille=2,moi=0,lien,liens=[],balles=30,recharge=false,audio,rafale,recul=0,feu3d=0;
 let etat={j:[],debut:false,msg:''};
@@ -126,9 +126,9 @@ function info(m){$('hud').textContent=m}
 function afficher(){
   const j=etat.j[moi];if(!j)return;
   const liste=etat.j.map((p,i)=>p.la?`${COULEURS[i][0]} ${equipe(i)===equipe(moi)?(i===moi?'(vous)':'(allié)'):'(ennemi)'} ${p.pv}`:null).filter(Boolean);
-  info(`${etat.msg}\n${etat.j.length>2?'VOTRE CARTON : '+COULEURS[moi][0]:'1 CONTRE 1'}\nMUN ${balles}/30\n${liste.join('\n')}`);
+  info(`${etat.msg}\nVOUS : ${COULEURS[moi][0]}\nMUN ${balles}/30\n${liste.join('\n')}`);
   $('lancer').style.display=hote&&!etat.debut?'block':'none';
-  $('photo').style.display=etat.debut?'none':'block';
+  $('photo').style.display=etat.debut?'none':'block';bouton();
 }
 function bruit(d,f,v=.6){
   const n=audio.sampleRate*d|0,buf=audio.createBuffer(1,n,audio.sampleRate),p=buf.getChannelData(0);
@@ -139,19 +139,12 @@ function bruit(d,f,v=.6){
 }
 function eclair(c){$('flash').style.background=c;setTimeout(()=>$('flash').style.background='',120)}
 function blesse(){eclair('#c0001788');bruit(.25,800);navigator.vibrate?.(200)}
-const mini=document.createElement('canvas');mini.width=mini.height=20;
-const mx=mini.getContext('2d',{willReadFrequently:true});
 function cibleVisee(){
-  const v=$('v'),cx=v.videoWidth/2,cy=v.videoHeight/2;
-  const p=personnes.find(({boite:[x,y,l,h],ami})=>!ami&&cx>x&&cx<x+l&&cy>y&&cy<y+h);
-  if(!p)return -1;
+  const p=auCentre();
+  if(!p||p.ami)return -1;
   const ennemis=etat.j.map((j,i)=>j.pv>0&&equipe(i)!==equipe(moi)?i:-1).filter(i=>i>=0);
-  if(ennemis.length===1)return ennemis[0];
-  // plusieurs ennemis : le carton de couleur dit lequel
-  mx.drawImage(v,cx-v.videoHeight*.05,cy-v.videoHeight*.05,v.videoHeight*.1,v.videoHeight*.1,0,0,20,20);
-  const d=mx.getImageData(0,0,20,20).data,n=etat.j.map(()=>0);
-  for(let i=0;i<d.length;i+=4){const k=joueurDe(d[i],d[i+1],d[i+2]);if(k>=0)n[k]++}
-  return ennemis.find(i=>n[i]>60)??-1;
+  if(ennemis.includes(p.id))return p.id;
+  return ennemis.length===1?ennemis[0]:-1;
 }
 function tirer(){
   if(!etat.debut||!etat.j[moi]?.pv||recharge)return;
@@ -172,56 +165,76 @@ function recharger(){
 }
 
 /* ---------- reconnaissance alliés / ennemis ---------- */
-let modele=null,personnes=[],allies=[];
-const petit=document.createElement('canvas');petit.width=petit.height=24;
+let modele=null,personnes=[],photos={};
+const petit=document.createElement('canvas');petit.width=96;petit.height=72;
 const px=petit.getContext('2d',{willReadFrequently:true});
-// signature des couleurs du torse : 12 teintes + sombre, gris, clair
-function signature(v,[x,y,l,h]){
-  px.drawImage(v,x+l*.25,y+h*.2,l*.5,h*.4,0,0,24,24);
-  const p=px.getImageData(0,0,24,24).data,t=Array(15).fill(0);
+// signature : couleurs des pixels du corps (12 teintes + sombre, gris, clair)
+function signature(v,masque,l,h){
+  px.drawImage(v,0,0,96,72);
+  const p=px.getImageData(0,0,96,72).data,t=Array(15).fill(0);let total=0;
   for(let i=0;i<p.length;i+=4){
+    const x=(i/4%96)*l/96|0,y=(i/4/96|0)*h/72|0;
+    if(!masque[y*l+x])continue;
     const r=p[i],g=p[i+1],b=p[i+2],M=Math.max(r,g,b),d=M-Math.min(r,g,b);
     const k=M<60?12:d<M*.25?(M<170?13:14):((60*(M===r?(g-b)/d:M===g?(b-r)/d+2:(r-g)/d+4)+360)%360)/30|0;
-    t[k]+=1/576;
+    t[k]++;total++;
   }
-  return t;
+  return t.map(n=>n/(total||1));
 }
-const estAllie=t=>allies.some(a=>a.reduce((n,q,i)=>n+Math.min(q,t[i]),0)>.65);
+function reconnu(t){
+  let id=-1,max=.6;
+  for(const i in photos){
+    const n=photos[i].reduce((a,q,k)=>a+Math.min(q,t[k]),0);
+    if(n>max){max=n;id=+i}
+  }
+  return id;
+}
 async function reconnaitre(){
   const v=$('v'),c=$('marque'),g=c.getContext('2d');
   try{
     if(modele&&v.videoWidth){
       v.width=v.videoWidth;v.height=v.videoHeight;
-      const vus=await modele.detect(v);
-      personnes=vus.filter(o=>o.class==='person'&&o.score>.5).map(o=>({boite:o.bbox,ami:estAllie(signature(v,o.bbox))}));
-      c.width=v.videoWidth;c.height=v.videoHeight;
-      for(const p of personnes){
-        const [x,y,l,h]=p.boite,col=p.ami?'0,255,60':'255,20,20';
-        g.fillStyle=`rgba(${col},.35)`;g.strokeStyle=`rgb(${col})`;g.lineWidth=4;g.fillRect(x,y,l,h);g.strokeRect(x,y,l,h);
-        g.fillStyle='#fff';g.font=`bold ${c.width/30|0}px monospace`;g.fillText(p.ami?'ALLIÉ':'ENNEMI',x+6,Math.max(y,0)+c.width/30);
-      }
+      const vus=await modele.segmentMultiPerson(v,{internalResolution:'low',segmentationThreshold:.6,maxDetections:6});
+      const l=v.videoWidth,h=v.videoHeight,img=g.createImageData(l,h),noms=[];
+      personnes=vus.map(o=>{
+        const id=reconnu(signature(v,o.data,l,h)),ami=id>=0&&equipe(id)===equipe(moi);
+        let n=0,sx=0,haut=h;
+        o.data.forEach((m,i)=>{
+          if(!m)return;
+          img.data.set(ami?[0,255,60,150]:[255,20,20,150],i*4);
+          n++;sx+=i%l;haut=Math.min(haut,i/l|0);
+        });
+        if(n)noms.push([ami?'ALLIÉ':'ENNEMI',sx/n,haut]);
+        return {masque:o.data,id,ami};
+      });
+      c.width=l;c.height=h;g.putImageData(img,0,0);
+      g.fillStyle='#fff';g.textAlign='center';g.font=`bold ${l/30|0}px monospace`;
+      for(const [nom,x,y] of noms)g.fillText(nom,x,Math.max(y-6,l/30));
     }
   }catch(e){info('Détection impossible : '+e.message)}
-  setTimeout(reconnaitre,150);
+  setTimeout(reconnaitre,100);
 }
 async function chargerModele(){
-  try{modele=await cocoSsd.load();info('Détection prête.');afficher()}
+  try{modele=await bodyPix.load({architecture:'MobileNetV1',outputStride:16,multiplier:.5,quantBytes:2});afficher()}
   catch(e){info('Détection non chargée : vérifiez internet.')}
 }
-$('photo').onclick=()=>{
-  const v=$('v'),cx=v.videoWidth/2,cy=v.videoHeight/2;
-  const p=personnes.find(({boite:[x,y,l,h]})=>cx>x&&cx<x+l&&cy>y&&cy<y+h);
-  if(!p)return info('Aucune personne au centre. Visez votre allié.');
-  allies.push(signature(v,p.boite));eclair('#fff8');info('Alliés photographiés : '+allies.length);
+const auCentre=()=>{const v=$('v'),i=(v.videoHeight>>1)*v.videoWidth+(v.videoWidth>>1);return personnes.find(p=>p.masque[i])};
+// prochain joueur à photographier
+const suivant=()=>{
+  const autres=etat.j.map((j,i)=>j.la&&i!==moi?i:-1).filter(i=>i>=0);
+  return autres.find(i=>!photos[i])??autres[0];
 };
-// quel autre joueur vivant porte cette couleur ? (-1 = aucun)
-function joueurDe(r,g,b){
-  const M=Math.max(r,g,b),d=M-Math.min(r,g,b);
-  if(M<70||d<M*.55)return -1;
-  const h=(60*(M===r?(g-b)/d:M===g?(b-r)/d+2:(r-g)/d+4)+360)%360;
-  return etat.j.findIndex((j,i)=>i!==moi&&j.pv>0&&Math.abs((h-COULEURS[i][1]+540)%360-180)<20);
+function bouton(){
+  const i=suivant();
+  $('photo').textContent=i===undefined?'📷 Attente joueurs':`📷 ${COULEURS[i][0]} (${equipe(i)===equipe(moi)?'allié':'ennemi'})`;
 }
-
+$('photo').onclick=()=>{
+  const i=suivant(),p=auCentre(),v=$('v');
+  if(i===undefined)return info('Attendez les autres joueurs.');
+  if(!p)return info('Visez le joueur en entier, au centre.');
+  photos[i]=signature(v,p.masque,v.videoWidth,v.videoHeight);
+  eclair('#fff8');info(COULEURS[i][0]+' enregistré');bouton();
+};
 /* ---------- arme 3D ---------- */
 function arme3d(){
   if(!window.THREE)return info('Arme 3D non chargée : vérifiez internet.');
