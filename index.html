@@ -25,6 +25,7 @@ input{width:110px}
 </head>
 <body>
 <video id="v" playsinline muted autoplay></video>
+<canvas id="marque" class="jeu"></canvas>
 <canvas id="c" class="jeu"></canvas>
 <div id="flash"></div>
 <div id="vise" class="jeu"></div>
@@ -165,6 +166,33 @@ function recharger(){
   setTimeout(()=>{balles=30;recharge=false;afficher()},1500);
 }
 
+/* ---------- reconnaissance alliés / ennemis ---------- */
+function reconnaitre(){
+  const v=$('v'),c=$('marque'),g=c.getContext('2d',{willReadFrequently:true});
+  if(!v.videoWidth)return;
+  const l=192,h=Math.round(l*v.videoHeight/v.videoWidth);
+  if(c.width!==l||c.height!==h){c.width=l;c.height=h}
+  g.drawImage(v,0,0,l,h);
+  const img=g.getImageData(0,0,l,h),p=img.data,zones=etat.j.map(()=>({n:0,x:0,y:h}));
+  for(let i=0;i<p.length;i+=4){
+    const k=joueurDe(p[i],p[i+1],p[i+2]);
+    if(k<0){p[i+3]=0;continue}
+    const ami=equipe(k)===equipe(moi),z=zones[k],px=i/4%l,py=i/4/l|0;
+    p[i]=ami?0:255;p[i+1]=ami?255:0;p[i+2]=0;p[i+3]=170;
+    z.n++;z.x+=px;z.y=Math.min(z.y,py);
+  }
+  g.putImageData(img,0,0);
+  g.font='bold 9px monospace';g.textAlign='center';g.fillStyle='#fff';
+  zones.forEach((z,k)=>{if(z.n>40)g.fillText(equipe(k)===equipe(moi)?'ALLIÉ':'ENNEMI',z.x/z.n,Math.max(9,z.y-3))});
+}
+// quel autre joueur vivant porte cette couleur ? (-1 = aucun)
+function joueurDe(r,g,b){
+  const M=Math.max(r,g,b),d=M-Math.min(r,g,b);
+  if(M<70||d<M*.55)return -1;
+  const h=(60*(M===r?(g-b)/d:M===g?(b-r)/d+2:(r-g)/d+4)+360)%360;
+  return etat.j.findIndex((j,i)=>i!==moi&&j.pv>0&&Math.abs((h-COULEURS[i][1]+540)%360-180)<20);
+}
+
 /* ---------- arme 3D ---------- */
 function arme3d(){
   if(!window.THREE)return info('Arme 3D non chargée : vérifiez internet.');
@@ -218,7 +246,7 @@ async function entrer(action){
   $('menu').style.display='none';
   document.querySelectorAll('.jeu').forEach(e=>e.style.display='block');
   $('lancer').style.display='none';
-  info('CONNEXION…');arme3d();action();
+  info('CONNEXION…');setInterval(reconnaitre,100);arme3d();action();
 }
 $('creer').onclick=()=>entrer(creer);
 $('joindre').onclick=()=>{if($('code').value.trim())entrer(joindre);else $('err').textContent='Tapez le code de la partie.'};
