@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Néon Strike</title>
+<title>Commando</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:bold 16px sans-serif;user-select:none}
 video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
@@ -23,24 +23,32 @@ h1{font-size:46px;margin:0 0 20px;text-align:center;font-style:italic;text-shado
 #rech{position:fixed;left:14px;bottom:14px}
 #touche{position:fixed;left:14px;bottom:76px}
 h1{font-size:36px}
-</style>
+body,button,select{font-family:'Courier New',monospace;text-transform:uppercase;letter-spacing:2px;color:#d8e6a8}
+#hud{text-shadow:1px 1px 2px #000;right:auto;width:250px;background:#1b2212bb;border-left:4px solid #b5c46a;padding:8px 12px}
+#barre{border:1px solid #b5c46a;border-radius:0;box-shadow:none;height:14px}
+#msg{font-size:18px;color:#ffb000}
+button,select{border:2px solid #b5c46a;border-radius:0;background:#2a331ce0;box-shadow:inset 0 0 0 2px #000;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
+#tir{clip-path:none;border-radius:50%;border:4px double #ffb000;background:radial-gradient(#a3341f,#3d1009);box-shadow:0 0 0 6px #0008}
+#menu{background:repeating-linear-gradient(45deg,#0000 0 40px,#0003 40px 80px),radial-gradient(#4a5730,#12170b 75%)}
+h1{animation:none;font-style:normal;letter-spacing:10px;color:#d8e6a8;text-shadow:3px 3px 0 #000;border-block:4px solid #ffb000;padding:4px 20px}
+#menu p{margin:6px;color:#ffb000}
 </head>
 <body>
 <video id="v" playsinline muted autoplay></video>
 <canvas id="c"></canvas>
 <div id="hud"><div id="info"></div><div id="barre"><div id="vie"></div></div><div id="msg"></div></div>
 <div id="bas">
-  <button id="rech">⟳ Recharger</button><button id="tir">TIR</button><button id="touche">💥 Touché</button>
+  <button id="rech">Recharger</button><button id="tir">FEU</button><button id="touche">Blessé</button>
 </div>
 <div id="menu">
-  <h1>NÉON<br>STRIKE</h1>
+  <h1>COMMANDO</h1>
   <select id="mode">
     <option value="solo">Solo : abattre les soldats</option>
     <option value="rouge">Duel : viser le ROUGE</option>
     <option value="vert">Duel : viser le VERT</option>
   </select>
-  <button id="go">▶ JOUER</button>
-  <p id="err"></p>
+  <button id="go">▶ Lancer la mission</button>
+  <p>★ Briefing : neutralisez l’ennemi ★</p><p id="err"></p>
 </div>
 <script>
 const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d');
@@ -59,7 +67,7 @@ function son(f,d,type='sawtooth'){
   o.connect(g).connect(audio.destination);o.start();o.stop(t+d);
 }
 function maj(m=''){
-  $('info').textContent=`⚡ ${balles+'/30'}   ⭐ ${score}`+(combo>1?`   🔥 x${combo}`:'');
+  $('info').textContent=`MUN ${balles}/30  PTS ${score}`+(combo>1?`   x${combo}`:'');
   $('vie').style.width=Math.max(vie,0)+'%';
   $('vie').style.background=vie>40?'linear-gradient(90deg,#0ff,#0f8)':'linear-gradient(90deg,#f04,#fa0)';
   $('msg').textContent=m;
@@ -111,6 +119,16 @@ function arme(t){
     f('#ffd23f',[[-145,-182],[-215,-240],[-165,-195],[-185,-270],[-135,-195],[-100,-235],[-128,-172]])}
   x.restore();recul*=.8;
 }
+let marque=0;
+function radar(t){
+  const R=48,a=W-R-16,b=R+16;
+  x.save();x.translate(a,b);x.lineWidth=2;x.strokeStyle='#b5c46a';
+  x.fillStyle='#1b2212cc';x.beginPath();x.arc(0,0,R,0,7);x.fill();x.stroke();
+  x.beginPath();x.arc(0,0,R/2,0,7);x.moveTo(-R,0);x.lineTo(R,0);x.moveTo(0,-R);x.lineTo(0,R);x.stroke();
+  x.beginPath();x.moveTo(0,0);x.lineTo(Math.cos(t/400)*R,Math.sin(t/400)*R);x.strokeStyle='#cfff5a';x.stroke();
+  if(mode==='solo'&&vie>0){x.fillStyle='#f33';x.fillRect((drone.x/W-.5)*R*1.4-4,(drone.y/H-.5)*R*1.4-4,8,8)}
+  x.restore();
+}
 function image(t){
   x.clearRect(0,0,W,H);x.save();
   x.translate((Math.random()-.5)*secousse,(Math.random()-.5)*secousse);secousse*=.85;
@@ -138,11 +156,14 @@ function image(t){
   ondes=ondes.filter(o=>(o.v-=.04)>0);
   for(const o of ondes){o.r+=12;x.globalAlpha=o.v;rond(o.x,o.y,o.r,'#ff0')}
   x.globalAlpha=1;
-  x.translate(W/2,H/2);x.rotate(t/900);
-  for(let i=0;i<4;i++){x.rotate(Math.PI/2);x.beginPath();x.arc(0,0,34,.2,1.1);x.strokeStyle='#0ff';x.lineWidth=4;x.stroke()}
-  rond(0,0,3,'#f2a',true);
+  x.translate(W/2,H/2);x.shadowBlur=0;x.strokeStyle='#cfff5a';x.lineWidth=3;
+  const e=12+recul;x.beginPath();
+  for(const [i,j] of [[1,0],[-1,0],[0,1],[0,-1]]){x.moveTo(i*e,j*e);x.lineTo(i*(e+18),j*(e+18))}
+  x.stroke();rond(0,0,2,'#f33',true);
+  if(marque>0){marque-=.06;x.strokeStyle='#fff';x.beginPath();
+    for(const i of [-1,1])for(const j of [-1,1]){x.moveTo(i*9,j*9);x.lineTo(i*22,j*22)}x.stroke()}
   x.restore();
-  x.shadowBlur=0;arme(t);
+  x.shadowBlur=0;arme(t);radar(t);
   if(degat>0){x.fillStyle=`rgba(255,0,60,${degat})`;x.fillRect(0,0,W,H);degat-=.03}
   requestAnimationFrame(image);
 }
@@ -152,10 +173,10 @@ function tirer(){
   balles--;recul=20;rayons.push({v:1});son(1200,.25);secousse=5;
   const ok=mode==='solo'?Math.hypot(drone.x-W/2,drone.vy-H/2)<65:couleurVisee();
   if(ok){
-    combo++;score+=combo;explosion(W/2,H/2);son(220,.6,'square');navigator.vibrate?.([60,30,90]);
+    combo++;score+=combo;marque=1;explosion(W/2,H/2);son(220,.6,'square');navigator.vibrate?.([60,30,90]);
     if(mode==='solo'){drone.x=Math.random()*W;drone.y=-80;nouvelleCible()}
   }else combo=0;
-  maj(ok?'💥 IMPACT !':'');
+  maj(ok?'✖ CIBLE ABATTUE':'');
 };
 let rafale;
 const stop=()=>clearInterval(rafale);
@@ -170,7 +191,7 @@ $('rech').onclick=()=>{
 $('touche').onclick=()=>{
   if(vie<=0){vie=100;balles=30;score=0;return maj()}
   vie-=20;combo=0;degat=.6;secousse=25;son(130,.5);navigator.vibrate?.(300);
-  maj(vie<=0?'💀 ÉLIMINÉ (💥 pour rejouer)':'');
+  maj(vie<=0?'MISSION ÉCHOUÉE (Blessé = rejouer)':'');
 };
 $('go').onclick=async()=>{
   mode=$('mode').value;audio=new AudioContext();
