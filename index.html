@@ -44,6 +44,7 @@ input{width:110px}
     <option value="6">3 contre 3</option>
     <option value="0">Chacun pour soi (2 à 6)</option>
   </select>
+  <button id="entrainer">🎯 Entraînement</button>
   <button id="creer">Créer une partie</button>
   <input id="code" inputmode="numeric" placeholder="Code">
   <button id="joindre">Rejoindre</button>
@@ -124,6 +125,7 @@ $('lancer').onclick=()=>{
 /* ---------- affichage, sons, tir ---------- */
 function info(m){$('hud').textContent=m}
 function afficher(){
+  if(entr){info(`ENTRAÎNEMENT\nMUN ${balles}/30\nTOUCHÉS ${points}`);$('photo').style.display=$('lancer').style.display='none';return}
   const j=etat.j[moi];if(!j)return;
   const liste=etat.j.map((p,i)=>p.la?`${COULEURS[i][0]} ${equipe(i)===equipe(moi)?(i===moi?'(vous)':'(allié)'):'(ennemi)'} ${p.pv}`:null).filter(Boolean);
   info(`${etat.msg}\nVOUS : ${COULEURS[moi][0]}\nMUN ${balles}/30\n${liste.join('\n')}`);
@@ -146,7 +148,38 @@ function cibleVisee(){
   if(ennemis.includes(p.id))return p.id;
   return ennemis.length===1?ennemis[0]:-1;
 }
+let entr=false,points=0,mouv=false,avant;
+const bouge=document.createElement('canvas');bouge.width=96;
+const bx=bouge.getContext('2d',{willReadFrequently:true});
+// ce qui change d'une image à l'autre est coloré en orange
+function mouvement(){
+  const v=$('v'),c=$('marque'),g=c.getContext('2d');
+  if(v.videoWidth){
+    const l=96,h=Math.round(l*v.videoHeight/v.videoWidth);
+    if(bouge.height!==h||c.width!==l){bouge.height=c.height=h;c.width=l;avant=null}
+    bx.drawImage(v,0,0,l,h);
+    const p=bx.getImageData(0,0,l,h).data,gris=new Uint8Array(l*h),img=g.createImageData(l,h);
+    let n=0;
+    for(let i=0;i<gris.length;i++){
+      gris[i]=(p[i*4]+p[i*4+1]+p[i*4+2])/3;
+      if(avant&&Math.abs(gris[i]-avant[i])>25){
+        img.data.set([255,140,0,170],i*4);
+        if(Math.abs(i%l-l/2)<6&&Math.abs((i/l|0)-h/2)<6)n++;
+      }
+    }
+    avant=gris;mouv=n>12;g.putImageData(img,0,0);
+  }
+  setTimeout(mouvement,100);
+}
+function entrainement(){entr=true;etat.debut=true;mouvement();afficher()}
 function tirer(){
+  if(entr){
+    if(recharge)return;
+    if(!balles)return recharger();
+    balles--;recul=1;feu3d=3;bruit(.18,3500,.9);
+    if(mouv){points++;$('vise').className='jeu ok';setTimeout(()=>$('vise').className='jeu',150);eclair('#ff8c0055');navigator.vibrate?.(60)}
+    return afficher();
+  }
   if(!etat.debut||!etat.j[moi]?.pv||recharge)return;
   if(!balles)return recharger();
   balles--;recul=1;feu3d=3;bruit(.18,3500,.9);
@@ -278,7 +311,7 @@ function arme3d(){
 
 /* ---------- démarrage et boutons ---------- */
 async function entrer(action){
-  if(!window.Peer)return $('err').textContent='Multijoueur non chargé : vérifiez internet.';
+  if(action!==entrainement&&!window.Peer)return $('err').textContent='Multijoueur non chargé : vérifiez internet.';
   audio=audio||new AudioContext();
   try{
     $('v').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
@@ -288,8 +321,9 @@ async function entrer(action){
   $('menu').style.display='none';
   document.querySelectorAll('.jeu').forEach(e=>e.style.display='block');
   $('lancer').style.display='none';
-  info('CONNEXION…');chargerModele();reconnaitre();arme3d();action();
+  info('CONNEXION…');if(action!==entrainement){chargerModele();reconnaitre()}arme3d();action();
 }
+$('entrainer').onclick=()=>entrer(entrainement);
 $('creer').onclick=()=>entrer(creer);
 $('joindre').onclick=()=>{if($('code').value.trim())entrer(joindre);else $('err').textContent='Tapez le code de la partie.'};
 $('quitter').onclick=()=>location.reload();
