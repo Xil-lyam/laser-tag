@@ -32,6 +32,9 @@ button,select{border:2px solid #b5c46a;border-radius:0;background:#2a331ce0;box-
 #menu{background:repeating-linear-gradient(45deg,#0000 0 40px,#0003 40px 80px),radial-gradient(#4a5730,#12170b 75%)}
 h1{animation:none;font-style:normal;letter-spacing:10px;color:#d8e6a8;text-shadow:3px 3px 0 #000;border-block:4px solid #ffb000;padding:4px 20px}
 #menu p{margin:6px;color:#ffb000}
+#quitter{position:fixed;top:12px;left:50%;transform:translateX(-50%);padding:8px 14px;font-size:13px;display:none}
+h1{font-size:28px;margin-bottom:8px}
+input{font:bold 16px monospace;width:190px;padding:10px;margin:4px;text-align:center;background:#12170b;color:#d8e6a8;border:2px solid #b5c46a}
 </style>
 </head>
 <body>
@@ -41,6 +44,7 @@ h1{animation:none;font-style:normal;letter-spacing:10px;color:#d8e6a8;text-shado
 <div id="bas">
   <button id="rech">Recharger</button><button id="tir">FEU</button><button id="touche">Blessé</button>
 </div>
+<button id="quitter">✖ Quitter</button>
 <div id="menu">
   <h1>COMMANDO</h1>
   <select id="mode">
@@ -48,9 +52,10 @@ h1{animation:none;font-style:normal;letter-spacing:10px;color:#d8e6a8;text-shado
     <option value="rouge">Duel : viser le ROUGE</option>
     <option value="vert">Duel : viser le VERT</option>
   </select>
-  <button id="go">▶ Lancer la mission</button>
+  <input id="code" inputmode="numeric" placeholder="Code ami (1v1)"><button id="go">▶ Lancer la mission</button>
   <p>★ Briefing : neutralisez l’ennemi ★</p><p id="err"></p>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d');
 const mini=document.createElement('canvas');mini.width=mini.height=20;
@@ -106,18 +111,29 @@ function soldat(a,b){
 }
 function arme(t){
   const k=Math.min(W,H)/400;
-  x.save();x.translate(W*.66+Math.sin(t/500)*4,H+Math.cos(t/350)*4+recul*2+(recharge?110:0));
-  x.scale(k,k);x.rotate(recharge?.5:recul*.004);
-  const f=(c,pts)=>{x.fillStyle=c;x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.closePath();x.fill()};
-  f('#111',[[-150,-170],[-128,-182],[-60,-135],[-80,-112]]);
-  f('#2b2f36',[[-100,-150],[-70,-168],[90,-60],[120,10],[10,10]]);
-  f('#454b55',[[-70,-168],[-50,-166],[100,-64],[90,-60]]);
-  f('#16181c',[[-20,-70],[20,-55],[-5,20],[-55,20]]);
-  f('#0b0b0d',[[-30,-150],[-22,-178],[8,-160],[12,-124]]);
-  f('#3b4a2a',[[40,-40],[90,-50],[170,20],[60,20]]);
-  f('#c89b77',[[35,-55],[70,-70],[90,-40],[50,-25]]);
+  x.save();x.translate(W*.66+Math.sin(t/500)*4+recul,H+Math.cos(t/350)*4+recul+(recharge?110:0));
+  x.scale(k,k);x.translate(-140,-175);x.rotate(.62+(recharge?.4:0));
+  const metal=(y1,y2)=>{const g=x.createLinearGradient(0,y1,0,y2);g.addColorStop(0,'#6a727d');g.addColorStop(.35,'#343941');g.addColorStop(1,'#111316');return g};
+  const f=(c,p)=>{x.fillStyle=c;x.beginPath();for(let i=0;i<p.length;i+=2)x.lineTo(p[i],p[i+1]);x.closePath();x.fill();x.strokeStyle='#07080a';x.lineWidth=2;x.stroke()};
+  f(metal(-7,7),[0,-6,26,-8,26,8,0,6]);
+  f(metal(-4,4),[26,-4,80,-4,80,4,26,4]);
+  f(metal(-20,2),[52,-4,60,-24,66,-24,70,-4]);
+  f(metal(-14,20),[76,-14,160,-16,160,18,84,18]);
+  for(let i=88;i<150;i+=16)f('#0b0c0e',[i,-4,i+9,-4,i+9,6,i,6]);
+  f(metal(-20,30),[158,-18,262,-18,270,4,262,26,158,22]);
+  for(let i=80;i<255;i+=11)f('#22262b',[i,-24,i+6,-24,i+6,-17,i,-17]);
+  f(metal(-52,-24),[168,-50,232,-50,238,-24,162,-24]);
+  f('#08131a',[172,-45,182,-45,182,-29,172,-29]);
+  x.fillStyle='#f33';x.fillRect(176,-39,4,4);
+  f(metal(22,100),[176,22,212,24,196,98,158,88]);
+  f(metal(22,80),[232,24,256,25,276,82,250,88]);
+  f(metal(-12,30),[268,-10,330,-6,352,48,324,54,300,22,268,18]);
+  f('#3f4a2c',[108,26,140,22,220,120,168,150]);
+  f('#b98a68',[96,10,128,2,146,30,116,40]);
+  f('#3f4a2c',[256,62,292,52,400,130,340,170]);
+  f('#b98a68',[236,44,272,36,290,64,258,78]);
   if(recul>12){x.shadowColor='#fa0';x.shadowBlur=30;
-    f('#ffd23f',[[-145,-182],[-215,-240],[-165,-195],[-185,-270],[-135,-195],[-100,-235],[-128,-172]])}
+    f('#ffd23f',[0,-6,-40,-34,-22,-10,-80,0,-22,10,-40,34,0,6]);x.shadowBlur=0}
   x.restore();recul*=.8;
 }
 let marque=0;
@@ -151,11 +167,31 @@ function toucher(ex,ey){
   drone.pv=100;drone.x=Math.random()*W;drone.y=-120;nouvelleCible();
   return '✖ ABATTU : '+z[0];
 }
+let lien=null;
+function relier(c){
+  lien=c;
+  c.on('open',()=>maj('ADVERSAIRE CONNECTÉ'));
+  c.on('data',m=>{
+    if(m==='hit')subir(10);
+    if(m==='mort'){score++;maj('VICTOIRE !')}
+  });
+  c.on('close',()=>{lien=null;maj('ADVERSAIRE PARTI')});
+}
+function duel(){
+  const saisi=$('code').value.trim(),id='commando-xil-';
+  if(!window.Peer)return maj('CONNEXION 1V1 INDISPONIBLE');
+  const code=saisi||String(1000+Math.random()*9000|0);
+  const p=saisi?new Peer():new Peer(id+code);
+  p.on('open',()=>{if(saisi){relier(p.connect(id+code));maj('CONNEXION…')}else maj('VOTRE CODE : '+code)});
+  p.on('connection',relier);
+  p.on('error',e=>maj('ERREUR : '+e.type));
+}
 function subir(d){
   if(vie<=0)return;
   vie-=d;combo=0;degat=.5;secousse=20;bruit(.25,900);navigator.vibrate?.(200);
   taches.push({x:Math.random()*W,y:Math.random()*H,r:20+Math.random()*35,v:1});
   maj(vie<=0?'MISSION ÉCHOUÉE (Blessé = rejouer)':'VOUS ÊTES TOUCHÉ');
+  if(vie<=0&&lien)lien.send('mort');
 }
 setInterval(()=>{
   if(mode!=='solo'||vie<=0||drone.y<50||Math.random()<.4)return;
@@ -231,7 +267,7 @@ function tirer(){
   douilles.push({x:W*.66,y:H-110*Math.min(W,H)/400,vx:4+Math.random()*4,vy:-12,a:0});
   let m='';
   if(mode==='solo')m=toucher(ex,ey);
-  else if(couleurVisee()){score++;marque=1;sang(W/2,H/2,30);m='✖ TOUCHÉ'}
+  else if(couleurVisee()){lien?.send('hit');marque=1;sang(W/2,H/2,30);m='✖ TOUCHÉ'}
   maj(m);
 }
 let rafale;
@@ -246,8 +282,9 @@ $('rech').onclick=()=>{
 };
 $('touche').onclick=()=>{
   if(vie<=0){vie=100;balles=30;score=0;taches=[];drone.pv=100;return maj()}
-  subir(20);
+  if(!lien)subir(20);
 };
+$('quitter').onclick=()=>location.reload();
 $('go').onclick=async()=>{
   mode=$('mode').value;audio=new AudioContext();
   try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch(e){}
@@ -257,7 +294,9 @@ $('go').onclick=async()=>{
   }catch(e){$('err').textContent='Caméra bloquée : utilisez https et autorisez-la.';return}
   $('menu').style.display='none';
   nouvelleCible();setInterval(nouvelleCible,2000);
+  $('quitter').style.display='block';
   maj();requestAnimationFrame(image);
+  if(mode!=='solo')duel();
 };
 </script>
 </body>
